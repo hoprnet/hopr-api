@@ -1,6 +1,6 @@
 [package]
 name = "hopr-api"
-version = "6.1.1"
+version = "6.2.0"
 description = "Common high-level external and internal API traits used by hopr-lib to implement the HOPR protocol"
 authors = ["HOPR Association <tech@hoprnet.org>"]
 homepage = "https://hoprnet.org/"
@@ -91,9 +91,6 @@ hopr-types = { version = "6.0.1", features = [
   "primitive",
   "rayon",
 ] }
-
-[patch.crates-io]
-hopr-types = { git = "https://github.com/hoprnet/hopr-types", branch = "q-core-1024-jura-prod-safes-wxhopr-allowance-exhausted-all-channel" }
 
 [dev-dependencies]
 serde_json = "1.0.154"
