@@ -11,6 +11,9 @@ use hopr_types::{
     },
 };
 
+/// Default of [`ChainValues::write_confirmation_timeout`], above Blokli's unmined timeout (45 s).
+pub const DEFAULT_WRITE_CONFIRMATION_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// Contains domain separator information.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -70,4 +73,10 @@ pub trait ChainValues {
     async fn redemption_stats<A: Into<Address> + Send>(&self, safe_addr: A) -> Result<RedemptionStats, Self::Error>;
     /// Returns the expected time for on-chain events to be resolved.
     async fn typical_resolution_time(&self) -> Result<Duration, Self::Error>;
+    /// Returns how long a chain write waits for its confirmation before it is reported as timed out.
+    ///
+    /// Implementations with a different confirmation timeout must override the default.
+    async fn write_confirmation_timeout(&self) -> Result<Duration, Self::Error> {
+        Ok(DEFAULT_WRITE_CONFIRMATION_TIMEOUT)
+    }
 }

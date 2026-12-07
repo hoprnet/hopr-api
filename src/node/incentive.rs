@@ -5,7 +5,7 @@
 //! - [`IncentiveRedeemOperations`]: ticket redemption and statistics. Only available on relay nodes with
 //!   [`HasTicketManagement`].
 
-use std::convert::identity;
+use std::{convert::identity, time::Duration};
 
 use futures::{StreamExt, TryFutureExt, TryStreamExt};
 use hopr_types::{internal::prelude::*, primitive::prelude::*};
@@ -23,6 +23,15 @@ use crate::{
     tickets::{ChannelStats, RedemptionResult, TicketManagement, TicketManagementExt},
 };
 
+/// Time to wait for the event of a chain write: the write confirmation timeout plus `multiplier` times the typical
+/// resolution time. The wait starts before the write is sent.
+async fn chain_operation_timeout<V: ChainValues + Sync + ?Sized>(
+    values: &V,
+    multiplier: u32,
+) -> Result<Duration, V::Error> {
+    Ok(values.write_confirmation_timeout().await? + multiplier * values.typical_resolution_time().await?)
+}
+
 /// Channel management, balance queries, withdrawals, and chain info.
 ///
 /// Available on all node types — requires only [`HasChainApi`].
@@ -31,6 +40,8 @@ use crate::{
 pub trait IncentiveChannelOperations: HasChainApi {
     /// Timeout multiplier applied to [`ChainValues::typical_resolution_time`]
     /// when waiting for on-chain operations to be confirmed via the event bus.
+    ///
+    /// The wait also covers [`ChainValues::write_confirmation_timeout`].
     const CHAIN_OPERATION_TIMEOUT_MULTIPLIER: u32 = 2;
 
     // --- Channel operations ---
@@ -48,12 +59,9 @@ pub trait IncentiveChannelOperations: HasChainApi {
             .wait_for_on_chain_event(
                 move |event| matches!(event, hopr_types::chain::chain_events::ChainEvent::ChannelOpened(c) if c.get_id() == &channel_id),
                 format!("open channel to {destination} ({channel_id})"),
-                Self::CHAIN_OPERATION_TIMEOUT_MULTIPLIER
-                    * self
-                        .chain_api()
-                        .typical_resolution_time()
-                        .await
-                        .map_err(EitherErr::left)?,
+                chain_operation_timeout(self.chain_api(), Self::CHAIN_OPERATION_TIMEOUT_MULTIPLIER)
+                    .await
+                    .map_err(EitherErr::left)?,
             )
             .map_err(EitherErr::left)?;
 
@@ -87,8 +95,9 @@ pub trait IncentiveChannelOperations: HasChainApi {
         let (event_awaiter, event_abort) = self.wait_for_on_chain_event(
             move |event| matches!(event, hopr_types::chain::chain_events::ChainEvent::ChannelBalanceIncreased(c, a) if c.get_id() == &channel_id && a == &amount),
             format!("fund channel {channel_id}"),
-            Self::CHAIN_OPERATION_TIMEOUT_MULTIPLIER *
-                self.chain_api().typical_resolution_time().await.map_err(EitherErr::left)?
+            chain_operation_timeout(self.chain_api(), Self::CHAIN_OPERATION_TIMEOUT_MULTIPLIER)
+                    .await
+                    .map_err(EitherErr::left)?
         ).map_err(EitherErr::left)?;
 
         let confirm_awaiter = self
@@ -126,12 +135,9 @@ pub trait IncentiveChannelOperations: HasChainApi {
                         || matches!(event, ChainEvent::ChannelClosureInitiated(c) if c.get_id() == &channel_id)
                 },
                 format!("close channel {channel_id}"),
-                Self::CHAIN_OPERATION_TIMEOUT_MULTIPLIER
-                    * self
-                        .chain_api()
-                        .typical_resolution_time()
-                        .await
-                        .map_err(EitherErr::left)?,
+                chain_operation_timeout(self.chain_api(), Self::CHAIN_OPERATION_TIMEOUT_MULTIPLIER)
+                    .await
+                    .map_err(EitherErr::left)?,
             )
             .map_err(EitherErr::left)?;
 
@@ -371,3 +377,91 @@ pub trait IncentiveRedeemOperations: HasChainApi + HasTicketManagement {
 
 /// Blanket: any type with chain and ticket access gets redeem operations.
 impl<T> IncentiveRedeemOperations for T where T: HasChainApi + HasTicketManagement + Send + Sync {}
+
+#[cfg(test)]
+mod tests {
+    use hopr_types::primitive::balance::{Balance, Currency};
+    use rstest::rstest;
+
+    use super::*;
+    use crate::chain::{DEFAULT_WRITE_CONFIRMATION_TIMEOUT, DomainSeparators, RedemptionStats};
+
+    /// Chain values with the default write confirmation timeout.
+    struct TestValues {
+        resolution_time: Duration,
+    }
+
+    #[async_trait::async_trait]
+    impl ChainValues for TestValues {
+        type Error = std::convert::Infallible;
+
+        async fn balance<C: Currency, A: Into<Address> + Send>(&self, _: A) -> Result<Balance<C>, Self::Error> {
+            unimplemented!()
+        }
+
+        async fn domain_separators(&self) -> Result<DomainSeparators, Self::Error> {
+            unimplemented!()
+        }
+
+        async fn minimum_incoming_ticket_win_prob(&self) -> Result<WinningProbability, Self::Error> {
+            unimplemented!()
+        }
+
+        async fn minimum_ticket_price(&self) -> Result<HoprBalance, Self::Error> {
+            unimplemented!()
+        }
+
+        async fn key_binding_fee(&self) -> Result<HoprBalance, Self::Error> {
+            unimplemented!()
+        }
+
+        async fn channel_closure_notice_period(&self) -> Result<Duration, Self::Error> {
+            unimplemented!()
+        }
+
+        async fn chain_info(&self) -> Result<ChainInfo, Self::Error> {
+            unimplemented!()
+        }
+
+        async fn redemption_stats<A: Into<Address> + Send>(&self, _: A) -> Result<RedemptionStats, Self::Error> {
+            unimplemented!()
+        }
+
+        async fn typical_resolution_time(&self) -> Result<Duration, Self::Error> {
+            Ok(self.resolution_time)
+        }
+    }
+
+    #[rstest]
+    #[case::finality_one_on_gnosis(5, 2, 70)]
+    #[case::a_larger_multiplier_extends_only_the_event_part(5, 4, 80)]
+    #[case::a_longer_resolution_time(10, 2, 80)]
+    #[tokio::test]
+    async fn chain_operation_timeout_should_outlast_the_write(
+        #[case] resolution_secs: u64,
+        #[case] multiplier: u32,
+        #[case] expected_secs: u64,
+    ) {
+        let values = TestValues {
+            resolution_time: Duration::from_secs(resolution_secs),
+        };
+
+        assert_eq!(
+            Duration::from_secs(expected_secs),
+            chain_operation_timeout(&values, multiplier).await.unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn default_write_confirmation_timeout_should_outlast_the_unmined_timeout_of_blokli() {
+        let values = TestValues {
+            resolution_time: Duration::from_secs(5),
+        };
+
+        assert_eq!(
+            DEFAULT_WRITE_CONFIRMATION_TIMEOUT,
+            values.write_confirmation_timeout().await.unwrap()
+        );
+        assert!(DEFAULT_WRITE_CONFIRMATION_TIMEOUT > Duration::from_secs(45));
+    }
+}
