@@ -23,11 +23,8 @@ use crate::{
     tickets::{ChannelStats, RedemptionResult, TicketManagement, TicketManagementExt},
 };
 
-/// Time to wait for the event of a chain write: the time the write may take to confirm, plus `multiplier` times the
-/// typical resolution time for the event to follow.
-///
-/// The wait starts before the write is sent, so without the first part it could end while the write is still being
-/// tracked, and report a timeout for a write that confirms.
+/// Time to wait for the event of a chain write: the write confirmation timeout plus `multiplier` times the typical
+/// resolution time. The wait starts before the write is sent.
 async fn chain_operation_timeout<V: ChainValues + Sync + ?Sized>(
     values: &V,
     multiplier: u32,
@@ -44,7 +41,7 @@ pub trait IncentiveChannelOperations: HasChainApi {
     /// Timeout multiplier applied to [`ChainValues::typical_resolution_time`]
     /// when waiting for on-chain operations to be confirmed via the event bus.
     ///
-    /// The wait also covers [`ChainValues::write_confirmation_timeout`], because it starts before the write is sent.
+    /// The wait also covers [`ChainValues::write_confirmation_timeout`].
     const CHAIN_OPERATION_TIMEOUT_MULTIPLIER: u32 = 2;
 
     // --- Channel operations ---
@@ -389,7 +386,7 @@ mod tests {
     use super::*;
     use crate::chain::{DEFAULT_WRITE_CONFIRMATION_TIMEOUT, DomainSeparators, RedemptionStats};
 
-    /// Chain values with the given resolution time and the default write confirmation timeout.
+    /// Chain values with the default write confirmation timeout.
     struct TestValues {
         resolution_time: Duration,
     }

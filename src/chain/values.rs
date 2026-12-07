@@ -11,10 +11,7 @@ use hopr_types::{
     },
 };
 
-/// Default of [`ChainValues::write_confirmation_timeout`].
-///
-/// It stays above the unmined transaction timeout of Blokli (45 s), so the diagnosis of a stuck transaction is
-/// reported before the wait ends.
+/// Default of [`ChainValues::write_confirmation_timeout`], above Blokli's unmined timeout (45 s).
 pub const DEFAULT_WRITE_CONFIRMATION_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Contains domain separator information.
@@ -78,9 +75,7 @@ pub trait ChainValues {
     async fn typical_resolution_time(&self) -> Result<Duration, Self::Error>;
     /// Returns how long a chain write waits for its confirmation before it is reported as timed out.
     ///
-    /// Waits for the events that follow a write count from the moment the write is sent, so they must last longer
-    /// than this. An implementation that confirms writes after a different time must override it. The default is
-    /// [`DEFAULT_WRITE_CONFIRMATION_TIMEOUT`].
+    /// Implementations with a different confirmation timeout must override the default.
     async fn write_confirmation_timeout(&self) -> Result<Duration, Self::Error> {
         Ok(DEFAULT_WRITE_CONFIRMATION_TIMEOUT)
     }
