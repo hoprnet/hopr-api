@@ -14,7 +14,7 @@ use super::ChannelId;
 use crate::{
     chain::{
         AccountSelector, ChainInfo, ChainReadAccountOperations, ChainReadChannelOperations, ChainReadSafeOperations,
-        ChainValues, ChainWriteAccountOperations, ChainWriteChannelOperations, ChainWriteSafeOperations,
+        ChainValues, ChainWriteAccountOperations, ChainWriteChannelOperations, ChainWriteSafeAllowanceOperations,
         ChannelSelector, HoprChainApi,
     },
     node::{
@@ -243,7 +243,10 @@ pub trait IncentiveChannelOperations: HasChainApi {
     async fn set_safe_allowance(
         &self,
         amount: HoprBalance,
-    ) -> Result<ChainOutput<()>, <Self::ChainApi as HoprChainApi>::ChainError> {
+    ) -> Result<ChainOutput<()>, <Self::ChainApi as HoprChainApi>::ChainError>
+    where
+        Self::ChainApi: ChainWriteSafeAllowanceOperations<Error = <Self::ChainApi as HoprChainApi>::ChainError>,
+    {
         Ok(self
             .chain_api()
             .set_safe_allowance(amount)

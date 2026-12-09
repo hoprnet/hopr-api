@@ -93,6 +93,15 @@ pub trait ChainWriteSafeOperations {
         &'a self,
         balance: HoprBalance,
     ) -> Result<BoxFuture<'a, Result<ChainReceipt, Self::Error>>, Self::Error>;
+}
+
+/// Operation for setting the Safe's wxHOPR allowance to the `HoprChannels` contract.
+///
+/// A separate trait, so existing implementors of [`ChainWriteSafeOperations`] are not affected.
+#[async_trait::async_trait]
+#[auto_impl::auto_impl(&, Box, Arc)]
+pub trait ChainWriteSafeAllowanceOperations {
+    type Error: std::error::Error + Send + Sync + 'static;
 
     /// Sets the wxHOPR allowance that the node's Safe grants to the `HoprChannels` contract to `amount`.
     ///
