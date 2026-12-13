@@ -84,7 +84,7 @@ tracing = { version = "0.1.44", default-features = false, features = [
   "release_max_level_debug",
 ] }
 
-hopr-types = { git = "https://github.com/hoprnet/hopr-types", rev = "df2a11854c8c7643ec54c28baf5ea4e3ec50256a", features = [
+hopr-types = { version = "7.0.0", features = [
   "crypto",
   "internal",
   "primitive",
