@@ -1,5 +1,11 @@
 //! Validated probability values for graph observations.
 
+use std::{
+    cmp::Ordering,
+    fmt,
+    hash::{Hash, Hasher},
+};
+
 /// A value in the closed interval `[0.0, 1.0]`.
 ///
 /// The interval is closed: `0.0` and `1.0` are both valid and carry meaning. Zero is a real
@@ -9,7 +15,7 @@
 ///
 /// [`new`](Self::new) and [`TryFrom<f64>`] reject `NaN`, both infinities, and every value outside
 /// the interval, so a `Probability` needs no clamp and no NaN check downstream. Deserialization
-/// behind the `serde` feature validates the same way; serialization stays a plain `f64`.
+/// behind the `serde` feature validates the same way. Serialization stays a plain `f64`.
 ///
 /// The accumulated path value is deliberately not a `Probability`: it carries negative rejection
 /// sentinels and can exceed one.
@@ -22,13 +28,21 @@
 /// assert!(Probability::try_from(1.5).is_err());
 /// # Ok::<(), hopr_api::graph::ProbabilityError>(())
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Probability(f64);
 
 /// Error returned when a value does not lie in the closed interval `[0.0, 1.0]`.
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
 #[error("value {0} is not a probability in the closed interval [0.0, 1.0]")]
 pub struct ProbabilityError(f64);
+
+impl ProbabilityError {
+    /// Returns the rejected value.
+    #[must_use]
+    pub const fn value(self) -> f64 {
+        self.0
+    }
+}
 
 impl Probability {
     /// One, the inclusive upper endpoint.
@@ -44,6 +58,10 @@ impl Probability {
     ///
     /// Accepts `-0.0` because it compares equal to zero, and normalizes it to `0.0`. Rejects
     /// `NaN` and both infinities.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProbabilityError`] when `value` is `NaN`, infinite, or outside `[0.0, 1.0]`.
     pub const fn new(value: f64) -> Result<Self, ProbabilityError> {
         if value >= 0.0 && value <= 1.0 {
             // Adding zero folds `-0.0` into `0.0` so the representation is unique.
@@ -56,23 +74,53 @@ impl Probability {
     /// Returns the midpoint of `self` and `other`.
     ///
     /// The midpoint of two values in `[0.0, 1.0]` is itself in the range, so no validation applies.
+    #[must_use]
     pub const fn avg(self, other: Self) -> Self {
         Self((self.0 + other.0) / 2.0)
     }
 
     /// Returns the larger of `self` and `other`.
+    #[must_use]
     pub const fn max(self, other: Self) -> Self {
         if other.0 > self.0 { other } else { self }
     }
 
     /// Returns the smaller of `self` and `other`.
+    #[must_use]
     pub const fn min(self, other: Self) -> Self {
         if other.0 < self.0 { other } else { self }
     }
 
     /// Returns the underlying `f64`, guaranteed to lie in `[0.0, 1.0]`.
+    #[must_use]
     pub const fn get(self) -> f64 {
         self.0
+    }
+}
+
+impl Eq for Probability {}
+
+impl Ord for Probability {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0.total_cmp(&other.0)
+    }
+}
+
+impl PartialOrd for Probability {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Hash for Probability {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.to_bits().hash(state);
+    }
+}
+
+impl fmt::Display for Probability {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
     }
 }
 
@@ -115,6 +163,8 @@ impl<'de> serde::Deserialize<'de> for Probability {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{HashSet, hash_map::DefaultHasher};
+
     use anyhow::Context;
     use rstest::rstest;
 
@@ -138,6 +188,10 @@ mod tests {
     fn probability_should_accept_values_inside_the_closed_interval(#[case] value: f64) -> anyhow::Result<()> {
         let probability = Probability::new(value).context("a value in the interval must be accepted")?;
         assert_eq!(probability.get(), value);
+        assert!(
+            probability.get().is_sign_positive(),
+            "the representation must be normalized, got {value}"
+        );
         assert_eq!(
             Probability::try_from(value).context("TryFrom must accept the same values")?,
             probability
@@ -153,15 +207,15 @@ mod tests {
     #[case::just_above_one(1.1)]
     #[case::far_below_zero(-12323.0)]
     #[case::far_above_one(12323.0)]
-    fn probability_should_reject_values_outside_the_closed_interval(#[case] value: f64) {
-        assert!(
-            matches!(Probability::new(value), Err(ProbabilityError(_))),
-            "must reject {value}"
+    fn probability_should_reject_values_outside_the_closed_interval(#[case] value: f64) -> anyhow::Result<()> {
+        let error = Probability::new(value).err().context("must reject the value")?;
+        assert_eq!(
+            error.value().to_bits(),
+            value.to_bits(),
+            "the error must report the rejected value"
         );
-        assert!(
-            matches!(Probability::try_from(value), Err(ProbabilityError(_))),
-            "TryFrom must reject {value}"
-        );
+        assert!(Probability::try_from(value).is_err(), "TryFrom must reject {value}");
+        Ok(())
     }
 
     #[rstest]
@@ -206,10 +260,46 @@ mod tests {
         assert_eq!(right.min(left), minimum);
     }
 
+    #[test]
+    fn probability_should_order_totally() {
+        let ascending = [
+            Probability::ZERO,
+            probability(0.25),
+            probability(0.5),
+            probability(0.75),
+            Probability::ONE,
+        ];
+        assert!(ascending.windows(2).all(|pair| pair[0] < pair[1]));
+
+        let mut shuffled = ascending;
+        shuffled.reverse();
+        shuffled.sort();
+        assert_eq!(shuffled, ascending);
+    }
+
+    #[rstest]
+    #[case::zero(Probability::ZERO)]
+    #[case::one(Probability::ONE)]
+    #[case::mid_range(probability(0.5))]
+    fn probability_should_hash_and_display_its_value(#[case] probability: Probability) {
+        let mut hasher = DefaultHasher::new();
+        probability.hash(&mut hasher);
+
+        let mut expected = DefaultHasher::new();
+        probability.get().to_bits().hash(&mut expected);
+
+        assert_eq!(hasher.finish(), expected.finish());
+        assert_eq!(probability.to_string(), probability.get().to_string());
+
+        let set: HashSet<Probability> = [probability].into_iter().collect();
+        assert!(set.contains(&probability));
+    }
+
     #[cfg(feature = "serde")]
     mod serde_contract {
         use anyhow::Context;
         use rstest::rstest;
+        use serde::Deserialize;
 
         use super::*;
 
@@ -252,6 +342,17 @@ mod tests {
                 serde_json::from_str::<Probability>(json).is_err(),
                 "deserialization must reject {json}"
             );
+        }
+
+        #[test]
+        fn probability_should_reject_non_finite_deserialization() {
+            for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                let deserializer = serde::de::value::F64Deserializer::<serde::de::value::Error>::new(value);
+                assert!(
+                    Probability::deserialize(deserializer).is_err(),
+                    "deserialization must reject {value}"
+                );
+            }
         }
     }
 }
