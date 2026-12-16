@@ -8,10 +8,8 @@ use std::{
 
 /// A value in the closed interval `[0.0, 1.0]`.
 ///
-/// The interval is closed: `0.0` and `1.0` are both valid and carry meaning. Zero is a real
-/// observation or setting, such as a measured-dead probe score, a zero acknowledgment rate, a zero
-/// penalty, or an unusable relayer. One is a fully healthy or fully acknowledging one. `-0.0`
-/// compares equal to zero and is accepted.
+/// The interval is closed: `0.0` and `1.0` are both valid and carry meaning. `-0.0` compares
+/// equal to zero and is accepted.
 ///
 /// [`new`](Self::new) and [`TryFrom<f64>`] reject `NaN`, both infinities, and every value outside
 /// the interval, so a `Probability` needs no clamp and no NaN check downstream. Deserialization
