@@ -1,5 +1,5 @@
 use futures::future::{BoxFuture, join_all};
-pub use hopr_types::crypto::primitives::{PixAddressId, PixDepositAddress, PixDepositSecret};
+pub use hopr_types::crypto::primitives::{PixAddressId, PixDepositAddress, PixDepositSecret, PixPoolId};
 use hopr_types::{
     crypto::prelude::Keypair,
     primitive::prelude::{Address, HoprBalance},
@@ -10,9 +10,18 @@ use hopr_types::{
 /// The format of the data is fully in control by the corresponding [deposit pool](DepositPool).
 ///
 /// The Exit node is responsible for delivering this data to the Entry node (wire-serialization).
+///
+/// `#[non_exhaustive]`: build one with [`new`](Self::new).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
 pub struct PixDepositData {
+    /// The deposit pool the data belong to.
+    ///
+    /// It is the pool of the Session and is not delivered with the data. Data serialized without it
+    /// belong to the [original](PixPoolId::ORIGINAL) pool.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub pool: PixPoolId,
     /// Identifier of the deposit address the data are associated with.
     pub id: PixAddressId,
     /// Actual deposit data.
@@ -23,6 +32,15 @@ pub struct PixDepositData {
 }
 
 impl PixDepositData {
+    /// Creates the deposit data of `pool` for the deposit address `id`.
+    pub fn new(pool: PixPoolId, id: PixAddressId, data: impl Into<Box<[u8]>>) -> Self {
+        Self {
+            pool,
+            id,
+            data: data.into(),
+        }
+    }
+
     /// True if there are no deposit data associated with the deposit address.
     pub fn is_empty(&self) -> bool {
         self.data.is_empty()
@@ -80,13 +98,19 @@ where
 
     /// Pool-specific data associated with a PIX deposit.
     ///
-    /// The type must be fallibly-convertible to/from [`PixDepositData`].
+    /// The type must be fallibly-convertible to/from [`PixDepositData`], and the conversion into it
+    /// must yield this pool's [`pool_id`](Self::pool_id).
     type PoolDepositData: Clone
         + TryFrom<PixDepositData, Error = Self::Error>
         + TryInto<PixDepositData, Error = Self::Error>
         + Send
         + Sync
         + 'static;
+
+    /// Identifier of this pool in the PIX pool registry.
+    ///
+    /// The pool settles the PIX Sessions that named this identifier, and no others.
+    fn pool_id(&self) -> PixPoolId;
 
     /// Generates additional deposit data identified by `id`.
     async fn generate_deposit_data(&self, _id: &PixAddressId) -> Result<Self::PoolDepositData, Self::Error>;
@@ -287,6 +311,7 @@ mod tests {
         fail_for: Vec<BjjPublicKey>,
         /// Whether the pool overrides `accepts_funding` to refuse.
         funding_refused: bool,
+        pool: PixPoolId,
         seen: Mutex<Vec<PixAddressId>>,
     }
 
@@ -315,6 +340,10 @@ mod tests {
         type Error = MockError;
         type PoolDepositData = MockDepositData;
         type Receipt = HoprBalance;
+
+        fn pool_id(&self) -> PixPoolId {
+            self.pool
+        }
 
         async fn generate_deposit_data(&self, id: &PixAddressId) -> Result<Self::PoolDepositData, Self::Error> {
             Ok(deposit_data_for(*id))
@@ -424,6 +453,48 @@ mod tests {
         assert!(!answer(Arc::new(MockPool::refusing_funding())));
     }
 
+    /// A pool reports its registry id, and a smart pointer to a pool forwards it.
+    #[test]
+    fn a_pool_reports_its_id_directly_and_through_a_pointer() {
+        use std::sync::Arc;
+
+        fn answer(pool: impl DepositPool<BjjKeypair>) -> PixPoolId {
+            pool.pool_id()
+        }
+
+        let second = || MockPool {
+            pool: PixPoolId::new(2),
+            ..Default::default()
+        };
+
+        assert_eq!(answer(MockPool::default()), PixPoolId::ORIGINAL);
+        assert_eq!(answer(second()), PixPoolId::new(2));
+        let borrowed = second();
+        assert_eq!(answer(&borrowed), PixPoolId::new(2));
+        assert_eq!(answer(Box::new(second())), PixPoolId::new(2));
+        assert_eq!(answer(Arc::new(second())), PixPoolId::new(2));
+    }
+
+    /// Deposit data name their pool, and data serialized before pools existed are the original pool's.
+    #[cfg(feature = "serde")]
+    #[test]
+    fn deposit_data_without_a_pool_deserialize_into_the_original_pool() {
+        let data = PixDepositData::new(PixPoolId::new(2), id(1), [0xAB_u8; 3]);
+        assert_eq!(data.pool, PixPoolId::new(2));
+        assert!(!data.is_empty());
+
+        let mut json = serde_json::to_value(&data).expect("must serialize");
+        assert_eq!(json["pool"], 2);
+        assert_eq!(
+            serde_json::from_value::<PixDepositData>(json.clone()).expect("must deserialize"),
+            data
+        );
+
+        json.as_object_mut().expect("must be a map").remove("pool");
+        let legacy: PixDepositData = serde_json::from_value(json).expect("must deserialize without a pool");
+        assert_eq!(legacy, PixDepositData::new(PixPoolId::ORIGINAL, id(1), [0xAB_u8; 3]));
+    }
+
     /// A distinct allocation id per `n`, built from bytes so the test needs no RNG feature.
     fn id(n: u8) -> PixAddressId {
         let mut bytes = [0u8; PixAddressId::SIZE];
@@ -435,10 +506,7 @@ mod tests {
 
     /// Deposit data for the allocation `id`, carrying no pool-specific payload.
     fn deposit_data_for(id: PixAddressId) -> MockDepositData {
-        MockDepositData(PixDepositData {
-            id,
-            data: Box::default(),
-        })
+        MockDepositData(PixDepositData::new(PixPoolId::ORIGINAL, id, Box::<[u8]>::default()))
     }
 
     /// Shorthand for the deposit data of allocation `n`.
@@ -568,6 +636,10 @@ mod tests {
             type Error = MockError;
             type PoolDepositData = MockDepositData;
             type Receipt = HoprBalance;
+
+            fn pool_id(&self) -> PixPoolId {
+                PixPoolId::ORIGINAL
+            }
 
             async fn generate_deposit_data(&self, id: &PixAddressId) -> Result<Self::PoolDepositData, Self::Error> {
                 Ok(deposit_data_for(*id))
