@@ -121,6 +121,6 @@ codegen-units = 1
 [profile.dev.package]
 insta.opt-level = 3
 
-# Until hopr-types 7.1.0 (hoprnet/hopr-types#169) is released.
+# Until hopr-types 7.1.0 (hoprnet/hopr-types#169, merged) is released.
 [patch.crates-io]
-hopr-types = { git = "https://github.com/hoprnet/hopr-types", branch = "feat/pix-pool-id" }
+hopr-types = { git = "https://github.com/hoprnet/hopr-types", rev = "e3fb2f54b0800530a71b7430e9abf7e3de9d23a7" }

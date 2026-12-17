@@ -2712,7 +2712,7 @@ dependencies = [
 [[package]]
 name = "hopr-types"
 version = "7.1.0"
-source = "git+https://github.com/hoprnet/hopr-types?branch=feat%2Fpix-pool-id#9e398b3ffc4f72c893cf5b1fac30a30e61c3a3d0"
+source = "git+https://github.com/hoprnet/hopr-types?rev=e3fb2f54b0800530a71b7430e9abf7e3de9d23a7#e3fb2f54b0800530a71b7430e9abf7e3de9d23a7"
 dependencies = [
  "aes",
  "anyhow",
