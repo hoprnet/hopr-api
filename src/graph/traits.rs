@@ -172,6 +172,25 @@ pub trait EdgeLinkObservable {
     /// are starved. Collapsing both to `0.0` ranks a never-working relay above a partly-working
     /// one.
     fn score(&self) -> Option<f64>;
+
+    /// This stream's own score, ignoring any starvation verdict [`score`](Self::score) agrees with.
+    ///
+    /// Routing must always read [`score`](Self::score), which is why implementors are free to gate
+    /// it on evidence this stream cannot see itself (a relay judged dead by its loopback behaviour,
+    /// say, even though this stream's own probes are healthy). But a caller who already has
+    /// independent proof that gate doesn't apply to them — the peer never had a channel to route a
+    /// loop through at all, so the starvation verdict cannot be about its own relay behaviour
+    /// (hopr-impls#173) — needs the stream's own, ungated read instead.
+    ///
+    /// Defaults to [`score`](Self::score): an implementor with no such gate has nothing to bypass.
+    fn raw_score(&self) -> Option<f64> {
+        self.score()
+    }
+
+    /// This stream's own latency, ignoring starvation. See [`raw_score`](Self::raw_score).
+    fn raw_average_latency(&self) -> Option<std::time::Duration> {
+        self.average_latency()
+    }
 }
 
 /// Lifecycle events observed for a node in the network.
@@ -464,5 +483,42 @@ mod tests {
         let graph = RecordedHealth::default();
         graph.record_nodes_health(&[(a, 0.0), (b, 0.25)]);
         assert_eq!(*graph.0.lock().unwrap(), vec![(a, 0.0), (b, 0.25)]);
+    }
+
+    struct GatedLink {
+        score: Option<f64>,
+        average_latency: Option<std::time::Duration>,
+    }
+
+    impl EdgeLinkObservable for GatedLink {
+        fn record(&mut self, _: EdgeTransportMeasurement) {
+            unreachable!("not exercised by this test")
+        }
+
+        fn average_latency(&self) -> Option<std::time::Duration> {
+            self.average_latency
+        }
+
+        fn average_probe_rate(&self) -> Option<f64> {
+            unreachable!("not exercised by this test")
+        }
+
+        fn score(&self) -> Option<f64> {
+            self.score
+        }
+    }
+
+    #[test]
+    fn raw_score_and_raw_average_latency_should_default_to_the_gated_accessors() {
+        let link = GatedLink {
+            score: Some(0.0),
+            average_latency: None,
+        };
+        assert_eq!(
+            link.raw_score(),
+            link.score(),
+            "an implementor with no raw/gated distinction gets the gated value from both"
+        );
+        assert_eq!(link.raw_average_latency(), link.average_latency());
     }
 }
