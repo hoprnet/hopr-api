@@ -39,7 +39,7 @@ pub trait HoprSessionEntryOperations: Send + Sync {
     ) -> Result<(Self::Session, Self::SessionConfigurator), Self::Error>;
 }
 
-/// Deprecated name of [`HoprSessionEntryOperations`].
+/// **Deprecated:** use [`HoprSessionEntryOperations`].
 ///
 /// This is the same trait under its old name, not a subtrait: code that names only the old trait
 /// still finds its methods and associated types, and can still implement it. Move to the new name

@@ -52,6 +52,16 @@ All modules are feature-gated:
 | `tickets`            | `tickets`       | Winning ticket management and redemption                |
 | `full`               | _all_           | Enables all of the above + `serde`                      |
 
+### Deprecated features
+
+Cargo cannot warn on a feature, so these old names only forward to the new ones. Switch to the new
+name; the old one is removed in the next major release.
+
+| Deprecated            | Use instead          |
+| --------------------- | -------------------- |
+| `node-session-client` | `node-session-entry` |
+| `node-session-server` | `node-session-exit`  |
+
 ## Usage
 
 ```toml

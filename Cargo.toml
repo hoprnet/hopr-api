@@ -21,10 +21,8 @@ full = [
   "network",
   "graph",
   "node",
-  "node-session-client",
   "node-session-entry",
   "node-session-exit",
-  "node-session-server",
   "serde",
   "tickets",
   "types-chain",
@@ -47,7 +45,9 @@ node = [
 ]
 node-session-entry = ["node"]
 node-session-exit = ["node", "hopr-types/network"]
-# Deprecated aliases of the entry/exit features, kept so existing consumers keep building.
+# DEPRECATED aliases of `node-session-entry` / `node-session-exit`, kept so existing consumers keep
+# building. Cargo cannot warn on a feature, so the deprecation is documented here and in the README.
+# Not part of `full`. Remove in the next major release.
 node-session-client = ["node-session-entry"]
 node-session-server = ["node-session-exit"]
 serde = ["hopr-types/serde", "dep:serde", "dep:serde_bytes"]

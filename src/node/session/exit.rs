@@ -188,7 +188,7 @@ pub trait HoprSessionExit {
     async fn process(&self, session: Self::Session) -> Result<(), Self::Error>;
 }
 
-/// Deprecated name of [`HoprSessionExit`].
+/// **Deprecated:** use [`HoprSessionExit`].
 ///
 /// This is the same trait under its old name, not a subtrait: code that names only the old trait
 /// still finds `admit` and `process` and the associated types, and can still implement it. Move to
