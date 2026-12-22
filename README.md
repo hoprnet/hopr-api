@@ -39,18 +39,28 @@ use hopr_api::network::NetworkView;
 
 All modules are feature-gated:
 
-| Feature               | Module          | Description                                             |
-| --------------------- | --------------- | ------------------------------------------------------- |
-| `chain`               | `chain`         | On-chain operation APIs (accounts, channels, tickets…)  |
-| `component`           | `component`     | Shared component operational state and diagnostic dumps |
-| `ct`                  | `ct`            | Cover traffic and probing API traits                    |
-| `graph`               | `graph`         | Network graph topology, QoS, routing costs              |
-| `network`             | `network`       | Network state, peer observations, connectivity          |
-| `node`                | `node`          | High-level HOPR node API traits and state machine       |
-| `node-session-client` | `node::session` | Session client for establishing HOPR sessions           |
-| `node-session-server` | `node::session` | Session server for processing incoming sessions         |
-| `tickets`             | `tickets`       | Winning ticket management and redemption                |
-| `full`                | _all_           | Enables all of the above + `serde`                      |
+| Feature              | Module          | Description                                             |
+| -------------------- | --------------- | ------------------------------------------------------- |
+| `chain`              | `chain`         | On-chain operation APIs (accounts, channels, tickets…)  |
+| `component`          | `component`     | Shared component operational state and diagnostic dumps |
+| `ct`                 | `ct`            | Cover traffic and probing API traits                    |
+| `graph`              | `graph`         | Network graph topology, QoS, routing costs              |
+| `network`            | `network`       | Network state, peer observations, connectivity          |
+| `node`               | `node`          | High-level HOPR node API traits and state machine       |
+| `node-session-entry` | `node::session` | Session entry for establishing HOPR sessions            |
+| `node-session-exit`  | `node::session` | Session exit for processing incoming sessions           |
+| `tickets`            | `tickets`       | Winning ticket management and redemption                |
+| `full`               | _all_           | Enables all of the above + `serde`                      |
+
+### Deprecated features
+
+Cargo cannot warn on a feature, so these old names only forward to the new ones. Switch to the new
+name; the old one is removed in the next major release.
+
+| Deprecated            | Use instead          |
+| --------------------- | -------------------- |
+| `node-session-client` | `node-session-entry` |
+| `node-session-server` | `node-session-exit`  |
 
 ## Usage
 
